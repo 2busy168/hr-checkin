@@ -137,6 +137,17 @@ h3{font-size:16px;margin:24px 0 10px;color:var(--mute);font-weight:600}
 .plist .line{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
 .plist .line:last-child{border-bottom:0;font-weight:700}
 
+/* นำเข้าจากกลุ่มไลน์ */
+.imp-it{padding:12px 0;border-bottom:1px solid var(--line)}
+.imp-it:last-child{border-bottom:0}
+.imp-it .t{font-weight:600;overflow-wrap:anywhere}
+.imp-it .s{font-size:13px;color:var(--mute);margin-top:2px}
+.imp-it .h{font-size:13px;color:#fbbf24;margin-top:2px}
+.imp-it select{margin-top:8px;padding:10px 12px;font-size:16px}
+.imp-it select.set{border-color:rgba(34,197,94,.55)}
+.imp-it .undo{background:none;border:0;color:#fca5a5;font:inherit;font-size:13px;text-decoration:underline;padding:6px 0 0;cursor:pointer}
+.imp-sec{font-size:14px;font-weight:700;color:var(--mute);margin:20px 0 2px}
+
 /* bottom sheet */
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--card);border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;width:100%;max-width:520px;max-height:90vh;overflow:auto;padding:20px 16px calc(20px + env(safe-area-inset-bottom))}
@@ -277,6 +288,13 @@ h3{font-size:16px;margin:24px 0 10px;color:var(--mute);font-weight:600}
         <button class="btn ghost sm" data-exp="att">⬇️ เวลาทำงาน</button>
       </div>
       <p class="hint">ลิงก์ดาวน์โหลดใช้ได้ 10 นาที · ไม่มีพิกัด/รูป</p>
+      <div id="impBox" hidden>
+        <h3>เวลาจากกลุ่มไลน์ (ก่อนใช้แอพ)</h3>
+        <div class="card">
+          <div id="impSum" class="small muted">กำลังโหลด...</div>
+          <button id="impOpen" class="btn ghost sm">📥 จับคู่ชื่อและนำเข้า</button>
+        </div>
+      </div>
     </section>
 
     <!-- เจ้าของร้าน -->
@@ -349,7 +367,7 @@ const DOW = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 const PAY_KEYS = [['bonus', 'โบนัส'], ['adv15', 'เบิก 15'], ['adv25', 'เบิก 25'], ['sso', 'ประกันสังคม'], ['other', 'หักอื่นๆ']];
 
 let ME = null, leaveType = 'ลาป่วย', histMonth = ymd(new Date()).slice(0, 7), loaded = {}, authFail = false;
-let payMonth = defaultPayMonth(), PAY = null, STAFF = [];
+let payMonth = defaultPayMonth(), PAY = null, STAFF = [], IMP = null;
 const can = p => !!(ME && Array.isArray(ME.perms) && ME.perms.includes(p));
 
 async function api(action, data = {}) {
@@ -482,7 +500,7 @@ function go(tab) {
   if (tab === 'leave' && !loaded.leave) loadLeaves();
   if (tab === 'history') loadHistory();
   if (tab === 'slip' && !loaded.slip) loadSlips();
-  if (tab === 'pay') loadPay();
+  if (tab === 'pay') { loadPay(); if (!IMP) loadImp(); }
   if (tab === 'admin') loadAdmin();
 }
 document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => {
@@ -890,6 +908,136 @@ document.querySelectorAll('[data-exp]').forEach(b => b.addEventListener('click',
   catch (e) { fail(e); }
   b.disabled = false;
 }));
+
+/* ---------- นำเข้าเวลาจากกลุ่มไลน์ (เจ้าของ + บัญชี) ---------- */
+const thDay = s => new Date(s + 'T00:00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+const impLeft = d => d.nIn + d.nLeave - d.done;
+function impReady() { return IMP.idents.reduce((n, d) => n + (d.emp ? impLeft(d) : 0), 0); }
+
+async function loadImp() {
+  if (!can('payCalc')) return;
+  try { IMP = await api('impGet'); } catch (e) { IMP = null; return; }
+  renderImpSum();
+}
+function renderImpSum() {
+  const box = $('#impBox');
+  box.hidden = !(IMP && IMP.total);
+  if (box.hidden) return;
+  const mapped = IMP.idents.filter(d => d.emp).length, ready = impReady();
+  $('#impSum').innerHTML = 'รูปเช็คอินและข้อความลาในกลุ่ม ' + thDay(IMP.from) + ' – ' + thDay(IMP.to) + ' รวม <b>' + IMP.total + '</b> รายการ<br>' +
+    'นำเข้าแล้ว <b>' + IMP.done + '</b> · จับคู่ชื่อแล้ว ' + mapped + '/' + IMP.idents.length + (ready ? ' · <b style="color:var(--amber)">พร้อมนำเข้า ' + ready + '</b>' : '');
+}
+
+function impItem(d, i) {
+  const left = impLeft(d);
+  const parts = [];
+  if (d.nIn) parts.push('เข้างาน ' + d.nIn + ' วัน' + (d.typical ? ' (ปกติ ' + esc(d.typical) + ')' : ''));
+  if (d.nLeave) parts.push('ลา ' + d.nLeave + ' ครั้ง');
+  parts.push(d.first === d.last ? thDay(d.first) : thDay(d.first) + ' – ' + thDay(d.last));
+  const opts = '<option value="">— ยังไม่จับคู่ (ไม่นำเข้า) —</option>' + IMP.staff.map(u =>
+    '<option value="' + esc(u.empId) + '"' + (u.empId === d.emp ? ' selected' : '') + (u.self ? ' disabled' : '') + '>' +
+    esc(u.empId) + ' · ' + esc(u.name) + (u.self ? ' (ตัวคุณเอง — ให้เจ้าของทำ)' : '') + '</option>').join('');
+  return '<div class="imp-it" data-i="' + i + '">' +
+    '<div class="t">' + (d.who ? esc(d.who) + ' <span class="muted small">· ลงผ่านบัญชี ' + esc(d.acct) + '</span>' : esc(d.acct)) + '</div>' +
+    '<div class="s">' + parts.join(' · ') + '</div>' +
+    (d.hint ? '<div class="h">💡 ' + esc(d.hint) + '</div>' : '') +
+    '<select aria-label="พนักงานในแอพ"' + (d.done ? ' disabled' : '') + (d.emp ? ' class="set"' : '') + '>' + opts + '</select>' +
+    (d.done ? '<div class="s">✅ นำเข้าแล้ว ' + d.done + ' รายการ' + (left ? ' · เหลือ ' + left : '') +
+      ' <button class="undo" type="button">ยกเลิกการนำเข้า</button></div>' : '') +
+  '</div>';
+}
+
+function openImp() {
+  if (!IMP) return;
+  const main = [], other = [];
+  IMP.idents.forEach((d, i) => (d.who ? other : main).push(impItem(d, i)));
+  const lateTxt = IMP.latePerMin > 0
+    ? 'เข้าหลัง ' + esc(IMP.workStart) + ' เกิน ' + esc(IMP.lateGraceMin) + ' นาที ระบบจะคิดหักสาย ' + esc(IMP.latePerMin) + ' บาท/นาที ตามที่ตั้งไว้ — ตรวจก่อนส่งสลิป'
+    : 'ตอนนี้ตั้งไว้ไม่หักเงินมาสาย';
+  openSheet('<h2>เวลาจากกลุ่มไลน์</h2>' +
+    '<p class="muted small">เลือกว่าแต่ละบัญชีในกลุ่มคือพนักงานคนไหนในแอพ (บันทึกทันทีที่เลือก) แล้วกด "นำเข้า" — ระบบจะใส่เวลาเข้าให้ ใช้คำนวณเงินเดือนต่อได้</p>' +
+    '<div class="banner warn" style="text-align:left">• ข้อมูลมีตั้งแต่ ' + thDay(IMP.from) + ' ถึง ' + thDay(IMP.to) + ' เท่านั้น — เดือนที่ข้อมูลไม่ครบ รายเดือนจะถูกนับเป็น "ขาด" ในวันที่ไม่มีข้อมูล<br>' +
+      '• ไม่มีเวลาออก จึงไม่คิด OT<br>• ' + lateTxt + '<br>• เวลามาจากตัวเลขบนรูป อ่านด้วยตา บางรูปอ่านได้ไม่ครบ (ดูหมายเหตุในชีทเวลาทำงาน)</div>' +
+    (IMP.holds.length ? '<div class="imp-sec">ต้องตัดสินก่อน (' + IMP.holds.length + ')</div>' + IMP.holds.map(h =>
+      '<div class="imp-it" data-hold="' + esc(h.id) + '"><div class="t">' + esc(h.acct) + ' · ' + thDay(h.date) + ' ' + esc(h.time) + '</div>' +
+      '<div class="h">⚠️ ' + esc(h.why) + '</div>' +
+      (h.done ? '<div class="s">✅ นับและนำเข้าแล้ว</div>' : '<div class="chips" style="margin-top:8px">' +
+        ['นับ', 'ไม่นับ'].map(v => '<button type="button" class="chip' + (h.decide === v ? ' on' : '') + '" data-dec="' + v + '">' + (v === 'นับ' ? 'นับว่ามาทำงาน' : 'ไม่นับ') + '</button>').join('') + '</div>') +
+      '</div>').join('') : '') +
+    '<div class="imp-sec">บัญชีในกลุ่ม (' + main.length + ')</div>' + main.join('') +
+    (other.length ? '<div class="imp-sec">คนที่ถูกลงรูปให้ / แจ้งลาแทน (' + other.length + ')</div>' +
+      '<p class="muted small">คำเรียกมาจากลักษณะที่เห็นในรูป อาจไม่ใช่คนเดียวกันทุกวัน — จับคู่เฉพาะที่แน่ใจ ที่เหลือปล่อยว่างได้</p>' + other.join('') : '') +
+    '<p class="muted small" style="margin-top:16px">ไม่มีชื่อในรายการ? ' + (can('staff') ? 'เพิ่มที่แท็บ จัดการ → พนักงานและสิทธิ์ → ＋ แล้วกลับมาหน้านี้' : 'ให้เจ้าของร้านเพิ่มพนักงานในแท็บ จัดการ ก่อน') + '<br>ข้อความลาจะเข้าเป็นใบลา "รออนุมัติ" ให้เจ้าของอนุมัติ (พิมพ์ รออนุมัติ ในแชท)</p>' +
+    '<button class="btn" id="impGo"></button><button class="btn ghost" data-close>ปิด</button>');
+  impGoLabel();
+}
+function impGoLabel() {
+  const g = $('#impGo'); if (!g) return;
+  const n = impReady();
+  g.disabled = !n;
+  g.textContent = n ? '📥 นำเข้า ' + n + ' รายการ' : 'จับคู่ชื่อก่อน แล้วค่อยนำเข้า';
+}
+async function impReload(reopen) {
+  const top = $('#sheetBody').scrollTop;
+  await loadImp();
+  if (reopen && IMP) { openImp(); $('#sheetBody').scrollTop = top; }
+}
+
+$('#impOpen').addEventListener('click', openImp);
+$('#sheetBody').addEventListener('change', async e => {
+  const sel = e.target.closest('.imp-it select'); if (!sel || !IMP) return;
+  const d = IMP.idents[Number(sel.closest('.imp-it').dataset.i)], prev = d.emp;
+  sel.disabled = true;
+  try {
+    await api('impMap', { acct: d.acct, who: d.who, emp: sel.value });
+    d.emp = sel.value;
+    sel.classList.toggle('set', !!d.emp);
+    toast(d.emp ? 'จับคู่แล้ว' : 'ยกเลิกการจับคู่แล้ว', 'ok');
+  } catch (err) { sel.value = prev; fail(err); }
+  sel.disabled = false;
+  impGoLabel(); renderImpSum();
+});
+$('#sheetBody').addEventListener('click', async e => {
+  if (!IMP) return;
+  const dec = e.target.closest('[data-dec]'), undo = e.target.closest('.imp-it .undo'), go = e.target.closest('#impGo');
+  if (dec) {
+    const box = dec.closest('.imp-it'), h = IMP.holds.find(x => x.id === box.dataset.hold); if (!h) return;
+    const want = h.decide === dec.dataset.dec ? '' : dec.dataset.dec;
+    try {
+      await api('impDecide', { id: h.id, decide: want });
+      h.decide = want;
+      box.querySelectorAll('[data-dec]').forEach(c => c.classList.toggle('on', c.dataset.dec === want));
+    } catch (err) { fail(err); }
+    return;
+  }
+  if (undo) {
+    const d = IMP.idents[Number(undo.closest('.imp-it').dataset.i)];
+    if (!confirm('ยกเลิกการนำเข้าของ "' + (d.who ? d.who + ' (' + d.acct + ')' : d.acct) + '"?\nเวลาเข้าที่นำเข้าจะถูกลบออกจากระบบ (เวลาที่ลงผ่านแอพไม่ถูกแตะ)')) return;
+    undo.disabled = true;
+    try {
+      const r = await api('impUndo', { acct: d.acct, who: d.who });
+      toast('ลบเวลาเข้า ' + r.att + ' วัน · ใบลา ' + r.leave + ' ใบ' + (r.kept ? ' · คงไว้ ' + r.kept : ''), 'ok');
+      await impReload(true);
+    } catch (err) { undo.disabled = false; fail(err); }
+    return;
+  }
+  if (go) {
+    go.disabled = true; go.textContent = 'กำลังนำเข้า...';
+    try {
+      const r = await api('impRun');
+      await impReload(false);
+      openSheet('<h2>นำเข้าแล้ว</h2>' +
+        '<div class="plist"><div class="line"><span>เวลาเข้างาน</span><span class="mono">' + r.att + ' วัน</span></div>' +
+        '<div class="line"><span>ใบลา (รอเจ้าของอนุมัติ)</span><span class="mono">' + r.leave + ' ใบ</span></div>' +
+        '<div class="line"><span>ข้าม (มีเวลาอยู่แล้ว / งวดปิดแล้ว)</span><span class="mono">' + r.skipped + '</span></div>' +
+        '<div class="line"><span>ยังไม่จับคู่ / รอตัดสิน</span><span class="mono">' + (r.unmapped + r.waiting) + '</span></div></div>' +
+        '<p class="muted small" style="margin-top:12px">ขั้นต่อไป: เลือกเดือน แล้วกด "🧮 คำนวณใหม่" ในแท็บเงินเดือน' +
+        (r.leave ? ' · ใบลาที่นำเข้าจะนับในเงินเดือนหลังเจ้าของอนุมัติ' : '') + '</p>' +
+        '<button class="btn" data-close>เรียบร้อย</button>');
+      if (r.months && r.months.length && !anyDirty()) loadPay();
+    } catch (err) { fail(err); impGoLabel(); }
+  }
+});
 
 /* ---------- เจ้าของร้าน ---------- */
 function renderBranches() {
